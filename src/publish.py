@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .credits import CreditError, credits
 from .export import verify_heightmap, ExportError
+from .labels import real_water_label
 
 INDEX_START = "<!-- maps:start -->"
 INDEX_END = "<!-- maps:end -->"
@@ -121,6 +122,7 @@ def map_readme(manifest: dict, stem: str) -> str:
     run = manifest.get("run", {})
     src = manifest.get("dem_source", {})
     hyd = (manifest.get("water_polygons_playable") or [{}])[0]
+    water_label = real_water_label(manifest)
     credit_lines = "\n".join(f"- {c}" for c in credits(manifest))
     return f"""# {display_name(manifest)}
 
@@ -130,7 +132,7 @@ def map_readme(manifest: dict, stem: str) -> str:
 |---|---|
 | **Height scale (type into the CS2 editor)** | **{v['height_scale_m']:.0f} m** |
 | Water surface, in-game | {v['sea_level_m']:.1f} m |
-| Water surface, real (NAVD88) | {v['water_surface_real_m']:.1f} m ({hyd.get('name', 'n/a')}) |
+| {water_label[0].upper() + water_label[1:]} | {v['water_surface_real_m']:.1f} m ({hyd.get('name', 'n/a')}) |
 | Centre | {site['lat']:.4f}, {site['lon']:.4f} (EPSG:{site['epsg']}) |
 | Playable elevation, real | {pl['min_real_m']:.0f} – {pl['max_real_m']:.0f} m (relief {pl['relief_m']:.0f} m) |
 | Vertical exaggeration | ×{v['exaggeration']:.2f} |
