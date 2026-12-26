@@ -52,3 +52,8 @@ in the console banner (also in the QA sheet and manifest).
 
 To install the packages, run `uv sync`. To run the tests, `uv run python -m pytest -q`; they also run on
 every pull request. See `CLAUDE.md` for the spec and decisions.
+
+## License
+
+[Creative Commons Attribution 2.0 Generic](https://creativecommons.org/licenses/by/2.0/). Credit Giddy and link to this repo. The source data has its own terms: see
+[LICENSE](LICENSE).

@@ -1,0 +1,34 @@
+cs2-map-maker
+Copyright (c) 2026 Giddy (https://github.com/chrisagiddings)
+
+This work is licensed under the Creative Commons Attribution 2.0 Generic
+License (CC BY 2.0). You may copy, share, change and sell it, as long as you
+credit Giddy, link to https://github.com/chrisagiddings/cs2-map-maker,
+link to the license, and say if you changed anything.
+
+The license: https://creativecommons.org/licenses/by/2.0/
+Its full legal text: https://creativecommons.org/licenses/by/2.0/legalcode
+
+Data from other people
+----------------------
+
+The tool reads, and the images in bench/thumbs are made from, data that belongs
+to others. This license doesn't cover that
+data, which keeps its owners' terms:
+
+  - USGS 3DEP elevation and USGS NHDPlus HR rivers, from the U.S. Geological
+    Survey.
+
+  - Copernicus GLO-30 elevation: produced using Copernicus WorldDEM-30 © DLR
+    e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under
+    COPERNICUS by the European Union and ESA; all rights reserved.
+    The organisations in charge of the Copernicus programme by law or by
+    delegation do not incur any liability for any use of the Copernicus
+    WorldDEM-30.
+    Anyone who shares a map made from it must keep both statements.
+
+  - OpenStreetMap rivers: © OpenStreetMap contributors, available under the
+    Open Database License. https://www.openstreetmap.org/copyright
+
+  - HydroRIVERS, from HydroSHEDS. Lehner, B., Grill, G. (2013).
+    https://www.hydrosheds.org/products/hydrorivers
