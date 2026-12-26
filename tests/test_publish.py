@@ -228,6 +228,20 @@ def test_unknown_credit_stops_before_writing(tmp_path, ramp, dem, hydro, says):
     assert sorted(p.name for p in repo.iterdir()) == [".git", "README.md"]
 
 
+# ---- what the real water level is measured from (#34) ----
+@pytest.mark.parametrize("over, label", [
+    ({"dem_source.vertical_datum": "EGM2008"}, "Water surface, real (EGM2008)"),
+    ({"dem_source.vertical_datum": "NAVD88"}, "Water surface, real (NAVD88)"),
+    # manifests from before there was a choice of source, such as the published Chattanooga
+    ({"sources": {"elevation": {"vertical_datum": "NAVD88 (3DEP)"}}}, "Water surface, real (NAVD88)"),
+    # "unknown" is what a local file gets when sources.json doesn't say
+    ({"dem_source.vertical_datum": "unknown"}, "Water surface, real"),
+    ({}, "Water surface, real"),
+])
+def test_readme_names_the_height_reference(over, label):
+    assert f"| {label} | 193.3 m " in publishing.map_readme(base_manifest(**over), "X")
+
+
 def test_dry_run_writes_nothing(tmp_path, ramp):
     out = make_out(tmp_path, ramp)
     repo = make_repo(tmp_path)
