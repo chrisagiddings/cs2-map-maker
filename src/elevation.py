@@ -54,6 +54,7 @@ class DemMeta:
     m_per_px: float
     missing_tiles: list | None = None
     datasets: list | None = None
+    credit: str | None = None  # local sources only; src/credits.py knows the others
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -327,7 +328,7 @@ class LocalSource(ElevationSource):
         a = warp_to_grid(self.files, site.crs, bbox, m_per_px, resampling=resampling, src_nodata=self.entry.get("nodata"))
         return a, from_origin(bbox.minx, bbox.maxy, m_per_px, m_per_px), DemMeta(
             self.id, self.entry.get("product", self.entry["name"]), self.kind, self._native, self.vertical_datum,
-            policy, 1, m_per_px, datasets=[f.name for f in self.files])
+            policy, 1, m_per_px, datasets=[f.name for f in self.files], credit=self.entry.get("credit"))
 
 
 def local_sources(path: Path = LOCAL_SOURCES_FILE) -> list[LocalSource]:

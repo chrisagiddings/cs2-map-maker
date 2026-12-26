@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from .credits import CreditError, credits
 from .export import verify_heightmap, ExportError
 
 INDEX_START = "<!-- maps:start -->"
@@ -120,6 +121,7 @@ def map_readme(manifest: dict, stem: str) -> str:
     run = manifest.get("run", {})
     src = manifest.get("dem_source", {})
     hyd = (manifest.get("water_polygons_playable") or [{}])[0]
+    credit_lines = "\n".join(f"- {c}" for c in credits(manifest))
     return f"""# {display_name(manifest)}
 
 ![QA sheet]({stem}_qa.png)
@@ -149,7 +151,12 @@ def map_readme(manifest: dict, stem: str) -> str:
 - Built by [cs2-map-maker](https://github.com/chrisagiddings/cs2-map-maker) commit `{run.get('git_commit') or 'unknown'}` on {run.get('generated', 'unknown')}
 - Command: `python make_map.py {' '.join(run.get('argv', []))}`
 - Map hash `{map_hash(manifest)}` (from centre, CRS, vertical and channel settings; see `{stem}_manifest.json`)
-- Elevation: USGS 3DEP · Hydrography: USGS NHDPlus HR
+
+## Data credits
+
+Keep these when you share the map.
+
+{credit_lines}
 """
 
 
@@ -218,6 +225,10 @@ def publish(out_dir: str | os.PathLike, maps_repo: str | os.PathLike | None = No
     name = manifest["site"]["name"]
     if "outputs" not in manifest:
         raise PublishError(f"{mans[0].name} has no 'outputs' block; the build did not finish")
+    try:
+        credits(manifest)
+    except CreditError as e:
+        raise PublishError(f"refusing to publish: {e}") from e
     src_files = {
         "heightmap": out_dir / f"{name}_heightmap.png",
         "worldmap": out_dir / f"{name}_worldmap.png",

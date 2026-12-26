@@ -72,6 +72,9 @@ independent reader and asserted: shape (4096, 4096), dtype uint16, value range s
   native <= target/2 fetch fine + block-average; <= target bilinear; > target cubic spline.
   `--dem-source` forces one. Playable and world may come from different sources
   (`dem_source.mixed_sources`; offset correction is #18).
+- `src/credits.py`: the credit lines in each published map's README, from the sources in its
+  manifest (#32). A new source needs its credit there and in `LICENSE`; a local file needs `credit`
+  in `sources.json`. Publishing refuses a map whose source has no credit.
 - `src/hydro_sources.py`: `resolve_hydro()` = NHD when 3DEP covers the site, else OSM.
   `OsmSource`: Overpass (waterway=river|stream|canal|drain|ditch, natural=water ways+relations,
   coastline) cached in `data/raw/osm`; HydroRIVERS per region cached in `data/raw/hydrorivers`
