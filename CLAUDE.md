@@ -27,6 +27,7 @@ Goal is maps that look convincing to CS2 players, not a one-off script.
 ## Environment
 - Windows 11, no admin. Python via **uv** (`C:\Users\Client\.local\bin\uv.exe`).
 - Venv at `.venv` (Python 3.12.14). Run things with `.venv\Scripts\python.exe` or `uv run`.
+- Packages are listed in `pyproject.toml` and pinned in `uv.lock`; `uv sync` installs them. Add one with `uv add`.
 - Installed: rasterio 1.5 (GDAL 3.12 bundled, 193 drivers incl. GTiff/PNG/GeoJSON),
   numpy, scipy, pyproj, geopandas, shapely, requests, pillow, matplotlib, imageio.
 - `tools\verify_env.py` prints versions and runs a 16-bit PNG round-trip check.
