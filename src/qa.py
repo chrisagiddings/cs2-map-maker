@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import spec
+from .labels import real_water_label
 
 INK = "#1f2328"
 MUTED = "#6b7280"
@@ -125,7 +126,7 @@ def contact_sheet(res, path: str | Path, *, max_px: int = 2000) -> Path:
     lines = [
         ("HEIGHT SCALE (type into editor)", f"{hs:.0f} m", True),
         ("water surface, in-game", f"{sea:.1f} m", False),
-        ("water surface, real (NAVD88)", f"{v['water_surface_real_m']:.1f} m", False),
+        (real_water_label(st), f"{v['water_surface_real_m']:.1f} m", False),
         ("reference water", (f"{ref['name']} · order {ref['order']} · {ref['area_km2']:.1f} km²" if ref else "none"), False),
         ("playable elevation, real", f"{pl['min_real_m']:.0f} – {pl['max_real_m']:.0f} m  (relief {pl['relief_m']:.0f} m)", False),
         ("playable elevation, in-game", f"{pl['min_cs2_m']:.0f} – {pl['max_cs2_m']:.0f} m", False),

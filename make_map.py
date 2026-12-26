@@ -35,7 +35,8 @@ def parse_args(argv=None):
                     help="in-game elevation (m above pixel 0) of the reference water surface. "
                          "Default: the lowest value that keeps every pixel of both maps above 0.")
     ap.add_argument("--water-surface", type=float, default=None,
-                    help="override the detected real-world water surface elevation (m, NAVD88). "
+                    help="override the detected real-world water surface elevation, in meters. "
+                         "Measure it from the same height reference as the elevation data: NAVD88 for USGS, EGM2008 for Copernicus. "
                          "Use when the auto-picked reference polygon is wrong; see the manifest's water_polygons_playable.")
     ap.add_argument("--oversample", default="auto",
                     help="playable DEM oversample: 1 (fetch at 3.5 m), 2 (fetch at 1.75 m, average down), or auto (2 if source < 2.5 m)")
