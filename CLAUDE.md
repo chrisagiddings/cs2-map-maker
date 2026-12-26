@@ -207,3 +207,11 @@ good LiDAR, big meandering river to prove channel burning).
   NHDArea 445/312/493 touching the edge. Flowline fetch uses `FLOWLINE_FIELDS` (one list for all
   callers; changing it invalidates the NHD cache). Chattanooga: 10 sources; the Tennessee crosses
   the boundary 4 times (E in, N out, W in, W out), all at 63.0-63.4 m. Stage 4: QA sheet. Stage 5: CLI. Stage 6: resources.
+
+## Standards
+
+Before you change anything here, or file an issue or pull request, read
+[docs/standards/public-standards.md](docs/standards/public-standards.md). It covers secrets, protecting this repo,
+agents, issues, code, and what to do after a break-in.
+
+That file is a copy, so don't edit it here. Ask Giddy to change the original.
