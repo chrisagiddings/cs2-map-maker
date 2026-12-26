@@ -65,3 +65,7 @@ def test_cache_roundtrip(tmp_path):
     # a .json blob must not be clobbered by its own sidecar
     p2 = c.put("src", "abc", "json", b'{"elements": [1]}', {"url": "u"})
     assert p2.read_bytes() == b'{"elements": [1]}' and (tmp_path / "src" / "abc.meta.json").exists()
+
+
+def test_deliberate_failure():
+    assert False
