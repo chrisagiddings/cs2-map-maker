@@ -46,9 +46,9 @@ def parse_args(argv=None):
     ap.add_argument("--depth-scale", type=float, default=1.0, help="multiplier on all channel depths (default 1.0)")
     ap.add_argument("--epsg", type=int, default=None, help="override the working metric CRS (default: local UTM zone)")
     ap.add_argument("--out", default="out", help="output root; files go to <out>/<name>/ (default: out)")
-    ap.add_argument("--publish", action="store_true", help="after building, commit the map to the cs2-map-maker-maps repo and push")
+    ap.add_argument("--publish", action="store_true", help="after building, open a pull request that adds the map to the cs2-map-maker-maps repo")
     ap.add_argument("--maps-repo", default=None, help="maps repo checkout for --publish (default: $CS2_MAPS_REPO, else ../cs2-map-maker-maps)")
-    ap.add_argument("--no-push", action="store_true", help="with --publish: commit locally only")
+    ap.add_argument("--no-push", action="store_true", help="with --publish: commit to the local checkout only")
     return ap.parse_args(_join_negative_values(sys.argv[1:] if argv is None else list(argv)))
 
 
@@ -154,7 +154,7 @@ def main(argv=None) -> int:
     if a.publish:
         from src.publish import publish
         r = publish(out, a.maps_repo, push=not a.no_push)
-        print(f"  published: {r.folder}  commit {r.commit}  pushed={r.pushed}")
+        print(f"  map: {r.summary()}")
     return 0
 
 
