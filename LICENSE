@@ -1,20 +1,20 @@
 cs2-map-maker
 Copyright (c) 2026 Giddy (https://github.com/chrisagiddings)
 
-This work is licensed under the Creative Commons Attribution 2.0 Generic
-License (CC BY 2.0). You may copy, share, change and sell it, as long as you
+This work is licensed under the Creative Commons Attribution 4.0 International
+License (CC BY 4.0). You may copy, share, change and sell it, as long as you
 credit Giddy, link to https://github.com/chrisagiddings/cs2-map-maker,
 link to the license, and say if you changed anything.
 
-The license: https://creativecommons.org/licenses/by/2.0/
-Its full legal text: https://creativecommons.org/licenses/by/2.0/legalcode
+The license: https://creativecommons.org/licenses/by/4.0/
+Its full legal text: https://creativecommons.org/licenses/by/4.0/legalcode
 
 Data from other people
 ----------------------
 
 The tool reads, and the images in bench/thumbs are made from, data that belongs
-to others. This license doesn't cover that
-data, which keeps its owners' terms:
+to others.
+This license doesn't cover that data, which keeps its owners' terms:
 
   - USGS 3DEP elevation and USGS NHDPlus HR rivers, from the U.S. Geological
     Survey.

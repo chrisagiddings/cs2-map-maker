@@ -55,5 +55,5 @@ every pull request. See `CLAUDE.md` for the spec and decisions.
 
 ## License
 
-[Creative Commons Attribution 2.0 Generic](https://creativecommons.org/licenses/by/2.0/). Credit Giddy and link to this repo. The source data has its own terms: see
+[Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). Credit Giddy and link to this repo. The source data has its own terms: see
 [LICENSE](LICENSE).
