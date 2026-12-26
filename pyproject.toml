@@ -1,0 +1,25 @@
+[project]
+name = "cs2-map-maker"
+version = "0"
+description = "Turns real-world terrain into heightmaps for Cities: Skylines II"
+requires-python = ">=3.12"
+dependencies = [
+    "geopandas",
+    "imageio",
+    "matplotlib",
+    "numpy",
+    "pandas",
+    "pillow",
+    "pyproj",
+    "rasterio>=1.5",
+    "requests",
+    "scipy",
+    "shapely",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+# These are scripts to run from this folder, not a package to install.
+[tool.uv]
+package = false
