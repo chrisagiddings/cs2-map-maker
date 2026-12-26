@@ -9,7 +9,10 @@ Goal is maps that look convincing to CS2 players, not a one-off script.
 - Publishing: `python publish_map.py --name <name>` or `make_map.py ... --publish` copies
   out/<name>/ into the maps repo as `{Display name} - {hash}/` (hash = sha1 of centre, CRS,
   vertical + channel params; NOT the pipeline commit), writes a per-map README, regenerates the
-  index table in the maps README, commits and pushes. `src/publish.py`, issue #1 (closed).
+  index table in the maps README, then opens a pull request there with `gh`. It works in a temporary
+  worktree, so your checkout doesn't change: after merging, run `git pull` in it. Publishing the same
+  map again updates its pull request. If merging one map puts another's pull request in conflict,
+  publish that one again. `src/publish.py`, issue #1 (closed).
 - Open issues: #2 LFS, #3 display name, #4 gallery, #5 water-source hints, #6 coastal, #7 dup
   detection, #8 Stage 6 resource masks, #9 **epic** placement-guide sheet (#11 canvas/symbols
   first, then #12 water sources, #13 resources, #14 connections/utilities), #10 capture finished

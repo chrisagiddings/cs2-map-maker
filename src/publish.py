@@ -5,14 +5,20 @@ inputs that define the map (centre, CRS, vertical and channel settings), not
 from file bytes. Same configuration -> same folder (update); any terrain-
 changing tweak -> new folder. The pipeline's git commit is deliberately NOT
 part of the hash (see issue #1).
+
+Maps reach GitHub by pull request, so the maps repo can protect its main branch.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
+import tempfile
+import unicodedata
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -69,6 +75,12 @@ def file_stem(manifest: dict) -> str:
     return display_name(manifest).replace(" ", "_")
 
 
+def branch_name(manifest: dict) -> str:
+    """One branch per map folder, so publishing the same map again updates its pull request."""
+    plain = unicodedata.normalize("NFKD", folder_name(manifest)).encode("ascii", "ignore").decode()
+    return "map/" + re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
+
+
 # ----------------------------------------------------------------------------
 # git helpers
 # ----------------------------------------------------------------------------
@@ -77,6 +89,13 @@ def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProc
     if check and r.returncode != 0:
         raise PublishError(f"git {' '.join(args)} failed in {repo}:\n{r.stderr.strip() or r.stdout.strip()}")
     return r
+
+
+def _gh(repo: Path, *args: str) -> str:
+    r = subprocess.run(["gh", *args], cwd=repo, text=True, capture_output=True)
+    if r.returncode != 0:
+        raise PublishError(f"gh {' '.join(args[:2])} failed:\n{r.stderr.strip() or r.stdout.strip()}")
+    return r.stdout.strip()
 
 
 def _check_repo(repo: Path) -> None:
@@ -110,6 +129,40 @@ def _lfs_check(repo: Path, folder: Path, progress) -> None:
         raise PublishError(f"{', '.join(missing)} were committed as plain blobs, not LFS objects. "
                            f"Is git-lfs installed (`git lfs install`)? Fix with `git lfs migrate import` before pushing.")
     progress(f"[publish] LFS: {len(expected)} heightmap(s) stored as LFS objects")
+
+
+def _base(repo: Path) -> str:
+    """The branch pull requests go to, such as "main"."""
+    r = _git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD", check=False)
+    return r.stdout.strip().removeprefix("origin/") if r.returncode == 0 else "main"
+
+
+@contextmanager
+def _worktree(repo: Path, ref: str):
+    """A temporary checkout of ref, so publishing never touches the person's own branch or files."""
+    with tempfile.TemporaryDirectory(prefix="cs2-publish-") as temp:
+        tree = Path(temp).resolve() / "maps"
+        # Leave the other maps' heightmaps as LFS pointers: they're ~60 MB each and aren't needed here.
+        r = subprocess.run(["git", "worktree", "add", "-q", "--detach", str(tree), ref], cwd=repo, text=True,
+                           capture_output=True, env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"})
+        if r.returncode != 0:
+            raise PublishError(f"git worktree add failed in {repo}:\n{r.stderr.strip()}")
+        try:
+            yield tree
+        finally:
+            _git(repo, "worktree", "remove", "--force", str(tree), check=False)
+
+
+def _remote_branch(repo: Path, branch: str, base: str) -> str | None:
+    """The last commit of this map's branch on GitHub, if it has one that is safe to replace."""
+    line = _git(repo, "ls-remote", "origin", f"refs/heads/{branch}").stdout.split()
+    if not line:
+        return None
+    # Publishing always puts one commit on the branch. Any more were added by hand and would be lost.
+    if int(_git(repo, "rev-list", "--count", "--no-merges", f"origin/{base}..{line[0]}").stdout) > 1:
+        raise PublishError(f"branch {branch} has commits that publishing didn't make. "
+                           f"Merge its pull request, or delete the branch, then publish again.")
+    return line[0]
 
 
 # ----------------------------------------------------------------------------
@@ -204,6 +257,34 @@ class Published:
     commit: str | None
     files: list[str]
     pushed: bool
+    pull_request: str | None = None
+
+    def summary(self) -> str:
+        if self.pull_request:
+            return f"{self.folder.name}  commit {self.commit}\n  merge it to publish: {self.pull_request}"
+        return f"{self.folder}  commit {self.commit or '(dry run)'}  (nothing sent to GitHub)"
+
+
+def _write_map(tree: Path, name: str, plan: dict[str, Path], manifest: dict) -> bool:
+    """Write the map and the index into tree and stage them. False if that changes nothing."""
+    folder = tree / name
+    for rel, src in plan.items():
+        dst = folder / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+    (folder / "README.md").write_text(map_readme(manifest, file_stem(manifest)), encoding="utf-8")
+    update_index(tree)
+    _git(tree, "add", "-A", "--", name, "README.md")
+    return bool(_git(tree, "status", "--porcelain").stdout.strip())
+
+
+def _commit(tree: Path, name: str, message: str, lfs: bool, progress) -> str:
+    _git(tree, "commit", "-q", "-m", message)
+    sha = _git(tree, "rev-parse", "--short", "HEAD").stdout.strip()
+    progress(f"[publish] committed {sha}: {message}")
+    if lfs:
+        _lfs_check(tree, tree / name, progress)
+    return sha
 
 
 def publish(out_dir: str | os.PathLike, maps_repo: str | os.PathLike | None = None, *,
@@ -246,52 +327,57 @@ def publish(out_dir: str | os.PathLike, maps_repo: str | os.PathLike | None = No
     folder = repo / folder_name(manifest)
     stem = file_stem(manifest)
     plan = {
-        folder / f"{stem}_heightmap.png": src_files["heightmap"],
-        folder / f"{stem}_worldmap.png": src_files["worldmap"],
-        folder / f"{stem}_qa.png": src_files["qa"],
-        folder / f"{stem}_manifest.json": src_files["manifest"],
+        f"{stem}_heightmap.png": src_files["heightmap"],
+        f"{stem}_worldmap.png": src_files["worldmap"],
+        f"{stem}_qa.png": src_files["qa"],
+        f"{stem}_manifest.json": src_files["manifest"],
     }
     for suffix in ("_guide.png", "_placements.json", "_placements.md"):
         f = out_dir / f"{name}{suffix}"
         if f.exists():
-            plan[folder / f"{stem}{suffix}"] = f
+            plan[f"{stem}{suffix}"] = f
     res_dir = out_dir / "resources"
     if res_dir.is_dir():
         for f in sorted(res_dir.glob("*.png")):
-            plan[folder / "resources" / f.name] = f
+            plan[f"resources/{f.name}"] = f
+    files = [Path(p).name for p in plan] + ["README.md"]
 
     v = manifest["vertical"]
     message = message or (f"{name} {map_hash(manifest)}: scale {v['height_scale_m']:.0f} m, "
                           f"sea {v['sea_level_m']:.0f} m, x{v['exaggeration']:.2g}")
     progress(f"[publish] {'would write' if dry_run else 'writing'} {folder.name}/ ({len(plan) + 1} files) -> {repo}")
     if dry_run:
-        return Published(folder, None, [p.name for p in plan] + ["README.md"], False)
+        return Published(folder, None, files, False)
 
-    if push:
-        r = _git(repo, "pull", "--ff-only", check=False)
-        if r.returncode != 0:
-            progress(f"[publish] warning: git pull failed ({r.stderr.strip().splitlines()[-1] if r.stderr.strip() else 'unknown'}); continuing offline")
+    if not push:
+        if _write_map(repo, folder.name, plan, manifest):
+            sha = _commit(repo, folder.name, message, lfs, progress)
+        else:
+            progress("[publish] nothing changed; already published at this state")
+            sha = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
+        return Published(folder, sha, files, False)
 
-    folder.mkdir(parents=True, exist_ok=True)
-    for dst, src in plan.items():
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dst)
-    (folder / "README.md").write_text(map_readme(manifest, stem), encoding="utf-8")
-    update_index(repo)
-
-    _git(repo, "add", "-A", "--", str(folder.relative_to(repo)), "README.md")
-    if not _git(repo, "status", "--porcelain").stdout.strip():
-        progress("[publish] nothing changed; already published at this state")
-        sha = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
-        return Published(folder, sha, [p.name for p in plan] + ["README.md"], False)
-    _git(repo, "commit", "-q", "-m", message)
-    sha = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
-    progress(f"[publish] committed {sha}: {message}")
-    if lfs:
-        _lfs_check(repo, folder, progress)
-    pushed = False
-    if push:
-        _git(repo, "push", "-q")
-        pushed = True
-        progress(f"[publish] pushed to {_git(repo, 'remote', 'get-url', 'origin', check=False).stdout.strip() or 'origin'}")
-    return Published(folder, sha, [p.name for p in plan] + ["README.md"], pushed)
+    if not shutil.which("gh"):
+        raise PublishError("publishing opens a pull request with the GitHub CLI, and gh isn't installed. "
+                           "Install it and run `gh auth login`, or use --no-push.")
+    _git(repo, "fetch", "-q", "origin")
+    base, branch = _base(repo), branch_name(manifest)
+    before = _remote_branch(repo, branch, base)
+    with _worktree(repo, f"origin/{base}") as tree:
+        if not _write_map(tree, folder.name, plan, manifest):
+            progress("[publish] nothing changed; already published at this state")
+            sha = _git(tree, "rev-parse", "--short", "HEAD").stdout.strip()
+            return Published(folder, sha, files, False)
+        sha = _commit(tree, folder.name, message, lfs, progress)
+        # Always one commit on the latest main, so publishing again also clears a conflict in the index table.
+        # The lease refuses the push if the branch changed since it was checked.
+        _git(tree, "push", "-q", f"--force-with-lease=refs/heads/{branch}:{before or ''}", "origin",
+             f"HEAD:refs/heads/{branch}")
+        progress(f"[publish] pushed {branch}")
+        url = _gh(tree, "pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[].url")
+        if not url:
+            url = _gh(tree, "pr", "create", "--base", base, "--head", branch, "--title", message.splitlines()[0],
+                      "--body", f"Adds or updates `{folder.name}/` and its row in the index.\n\n"
+                                f"Made by `publish_map.py` in cs2-map-maker.").splitlines()[-1]
+    progress(f"[publish] pull request: {url}")
+    return Published(folder, sha, files, True, url)

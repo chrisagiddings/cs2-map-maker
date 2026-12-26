@@ -1,12 +1,14 @@
 import copy
 import json
+import shutil
 import subprocess
 
 import numpy as np
 import pytest
 
 from src.export import write_heightmap
-from src.publish import (map_hash, folder_name, display_name, hash_inputs, publish,
+import src.publish
+from src.publish import (map_hash, folder_name, branch_name, display_name, hash_inputs, publish,
                          update_index, PublishError, INDEX_START, INDEX_END)
 
 N = 4096
@@ -170,3 +172,164 @@ def test_dry_run_writes_nothing(tmp_path, ramp):
     r = publish(out, repo, push=False, dry_run=True, progress=lambda *_: None)
     assert r.commit is None and not r.folder.exists()
     assert subprocess.run(["git", "status", "--porcelain"], cwd=repo, text=True, capture_output=True).stdout == ""
+
+
+# ----------------------------------------------------------------------------
+# publishing by pull request: real git, with a stand-in for GitHub
+# ----------------------------------------------------------------------------
+def git(where, *args):
+    return subprocess.run(["git", *args], cwd=where, text=True, capture_output=True, check=True).stdout.strip()
+
+
+class Hub:
+    """A bare repo that refuses pushes to main, as branch protection does, and a list of pull requests."""
+
+    def __init__(self, tmp_path):
+        self.bare, self.pulls, self.fail_create, self.merges = tmp_path / "hub.git", [], False, 0
+        self.repo = make_repo(tmp_path)
+        git(tmp_path, "clone", "-q", "--bare", str(self.repo), str(self.bare))
+        git(self.repo, "remote", "add", "origin", str(self.bare))
+        hook = self.bare / "hooks" / "update"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text('#!/bin/sh\n[ "$1" != refs/heads/main ]\n', newline="\n")
+        hook.chmod(0o755)
+
+    def gh(self, repo, *args):
+        head = args[args.index("--head") + 1]
+        if args[:2] == ("pr", "list"):
+            return "\n".join(p["url"] for p in self.pulls if p["head"] == head and p["open"])
+        assert args[:2] == ("pr", "create") and args[args.index("--base") + 1] == "main"
+        if self.fail_create:
+            raise PublishError("gh pr create failed")
+        self.pulls.append({"head": head, "open": True, "url": f"https://example.test/pull/{len(self.pulls) + 1}"})
+        return self.pulls[-1]["url"]
+
+    def merge(self, pull):
+        """Squash merge that leaves the branch behind. Fails on a conflict."""
+        self.merges += 1
+        work = self.bare.parent / f"merge{self.merges}"
+        git(self.bare.parent, "clone", "-q", str(self.bare), str(work))
+        git(work, "merge", "-q", "--squash", "origin/" + pull["head"])
+        git(work, "commit", "-q", "-m", "merged")
+        git(self.bare, "fetch", "-q", str(work), "main:main")
+        pull["open"] = False
+
+
+@pytest.fixture
+def hub(tmp_path, monkeypatch):
+    h = Hub(tmp_path)
+    monkeypatch.setattr(src.publish, "_gh", h.gh)
+    monkeypatch.setattr(src.publish, "verify_heightmap", lambda path: None)
+    which = shutil.which
+    monkeypatch.setattr(src.publish.shutil, "which", lambda name: "gh" if name == "gh" else which(name))
+    return h
+
+
+def small_out(where, name="chattanooga", scale=610.0):
+    out = where / "out" / name
+    out.mkdir(parents=True)
+    for part in ("heightmap", "worldmap", "qa"):
+        (out / f"{name}_{part}.png").write_bytes(b"png")
+    m = base_manifest(name, **{"vertical.height_scale_m": scale})
+    (out / f"{name}_manifest.json").write_text(json.dumps(m))
+    return out
+
+
+def quiet(*_):
+    pass
+
+
+def test_branch_name():
+    m = base_manifest("x", display_name="São Paulo")
+    assert branch_name(m) == f"map/sao-paulo-{map_hash(m)}"
+
+
+def test_publish_opens_a_pull_request_and_leaves_the_checkout_alone(tmp_path, hub):
+    git(hub.repo, "switch", "-q", "-c", "mine")
+    before = (git(hub.repo, "rev-parse", "HEAD"), git(hub.repo, "branch"))
+    main = git(hub.bare, "rev-parse", "main")
+    r = publish(small_out(tmp_path / "a"), hub.repo, progress=quiet)
+    branch = branch_name(base_manifest())
+    assert (r.pushed, r.pull_request) == (True, "https://example.test/pull/1") and r.pull_request in r.summary()
+    assert git(hub.bare, "rev-parse", "main") == main
+    assert git(hub.bare, "rev-list", "--count", f"main..{branch}") == "1"
+    changed = git(hub.bare, "diff", "--name-only", f"main...{branch}").splitlines()
+    assert "README.md" in changed and f"{r.folder.name}/Chattanooga_heightmap.png" in changed
+    assert (git(hub.repo, "rev-parse", "HEAD"), git(hub.repo, "branch")) == before
+    assert git(hub.repo, "status", "--porcelain") == "" and len(git(hub.repo, "worktree", "list").splitlines()) == 1
+
+
+def test_publishing_again_updates_the_open_pull_request(tmp_path, hub):
+    publish(small_out(tmp_path / "a"), hub.repo, progress=quiet)
+    r = publish(small_out(tmp_path / "b", scale=700.0), hub.repo, progress=quiet)
+    branch = branch_name(base_manifest())
+    assert r.pull_request == "https://example.test/pull/1" and len(hub.pulls) == 1
+    assert git(hub.bare, "rev-list", "--count", f"main..{branch}") == "1"
+    assert "**700 m**" in git(hub.bare, "show", f"{branch}:README.md")
+
+
+def test_a_failed_pull_request_can_be_retried(tmp_path, hub):
+    hub.fail_create = True
+    with pytest.raises(PublishError, match="gh pr create"):
+        publish(small_out(tmp_path / "a"), hub.repo, progress=quiet)
+    assert len(git(hub.repo, "worktree", "list").splitlines()) == 1
+    hub.fail_create = False
+    assert publish(small_out(tmp_path / "b"), hub.repo, progress=quiet).pull_request
+
+
+def test_after_a_merge(tmp_path, hub):
+    publish(small_out(tmp_path / "a"), hub.repo, progress=quiet)
+    publish(small_out(tmp_path / "b", "lviv"), hub.repo, progress=quiet)
+    hub.merge(hub.pulls[0])
+    # the merged map is unchanged, so nothing new is opened
+    r = publish(small_out(tmp_path / "c"), hub.repo, progress=quiet)
+    assert (r.pushed, r.pull_request, len(hub.pulls)) == (False, None, 2)
+    # the other map's index row now conflicts, and publishing it again clears that
+    with pytest.raises(subprocess.CalledProcessError, match="'merge', '-q', '--squash'"):
+        hub.merge(hub.pulls[1])
+    publish(small_out(tmp_path / "d", "lviv"), hub.repo, progress=quiet)
+    hub.merge(hub.pulls[1])
+    index = git(hub.bare, "show", "main:README.md")
+    assert "[Chattanooga - " in index and "[Lviv - " in index and len(hub.pulls) == 2
+    # the leftover branch of a merged map is used again
+    r = publish(small_out(tmp_path / "e", scale=700.0), hub.repo, progress=quiet)
+    assert r.pull_request == "https://example.test/pull/3"
+
+
+def test_commits_added_by_hand_are_not_replaced(tmp_path, hub):
+    publish(small_out(tmp_path / "a"), hub.repo, progress=quiet)
+    branch = branch_name(base_manifest())
+    git(tmp_path, "clone", "-q", "-b", branch, str(hub.bare), "other")
+    (tmp_path / "other" / "note.txt").write_text("by hand")
+    git(tmp_path / "other", "add", "-A")
+    git(tmp_path / "other", "commit", "-q", "-m", "note")
+    git(tmp_path / "other", "push", "-q")
+    tip = git(hub.bare, "rev-parse", branch)
+    with pytest.raises(PublishError, match="didn't make"):
+        publish(small_out(tmp_path / "b", scale=700.0), hub.repo, progress=quiet)
+    assert git(hub.bare, "rev-parse", branch) == tip
+
+
+def test_publish_needs_gh(tmp_path, hub, monkeypatch):
+    monkeypatch.setattr(src.publish.shutil, "which", lambda name: None)
+    with pytest.raises(PublishError, match="gh isn't installed"):
+        publish(small_out(tmp_path / "a"), hub.repo, progress=quiet)
+
+
+def test_pull_request_with_lfs(tmp_path, hub):
+    if subprocess.run(["git", "lfs", "version"], capture_output=True).returncode != 0:
+        pytest.skip("git-lfs not installed")
+    git(hub.repo, "lfs", "install", "--local")
+    git(hub.repo, "lfs", "track", "*_heightmap.png", "*_worldmap.png")
+    git(hub.repo, "add", ".gitattributes")
+    git(hub.repo, "commit", "-q", "-m", "lfs")
+    git(hub.bare, "fetch", "-q", str(hub.repo), "main:main")
+    publish(small_out(tmp_path / "a"), hub.repo, progress=quiet)
+    hub.merge(hub.pulls[0])
+    # the first map is only a pointer in the temporary checkout, and must stay as it was
+    publish(small_out(tmp_path / "b", "lviv"), hub.repo, progress=quiet)
+    branch = branch_name(base_manifest("lviv"))
+    changed = git(hub.bare, "diff", "--name-only", f"main...{branch}").splitlines()
+    assert not [f for f in changed if f.startswith("Chattanooga")]
+    blob = git(hub.bare, "show", f"{branch}:{folder_name(base_manifest('lviv'))}/Lviv_heightmap.png")
+    assert blob.startswith("version https://git-lfs.github.com/spec/v1")

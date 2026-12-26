@@ -1,4 +1,4 @@
-"""Commit a finished map from out/<name>/ into the cs2-map-maker-maps repo.
+"""Open a pull request that adds a finished map from out/<name>/ to the cs2-map-maker-maps repo.
 
     python publish_map.py --name chattanooga
     python publish_map.py --name chattanooga --maps-repo D:\\maps --no-push
@@ -20,7 +20,7 @@ def parse_args(argv=None):
     ap.add_argument("--maps-repo", default=None,
                     help="path to the cs2-map-maker-maps checkout (default: $CS2_MAPS_REPO, else ../cs2-map-maker-maps)")
     ap.add_argument("--message", default=None, help="commit message (default: generated from the manifest)")
-    ap.add_argument("--no-push", action="store_true", help="commit locally but do not push")
+    ap.add_argument("--no-push", action="store_true", help="commit to the local checkout only; nothing goes to GitHub")
     ap.add_argument("--dry-run", action="store_true", help="show what would be written and stop")
     return ap.parse_args(argv)
 
@@ -28,9 +28,8 @@ def parse_args(argv=None):
 def main(argv=None) -> int:
     a = parse_args(argv)
     r = publish(Path(a.out) / a.name, a.maps_repo, message=a.message, push=not a.no_push, dry_run=a.dry_run)
-    print(f"\n  published: {r.folder}")
-    print(f"  files:     {', '.join(r.files)}")
-    print(f"  commit:    {r.commit or '(dry run)'}   pushed: {r.pushed}")
+    print(f"\n  map:   {r.summary()}")
+    print(f"  files: {', '.join(r.files)}")
     return 0
 
 
