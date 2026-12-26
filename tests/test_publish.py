@@ -5,8 +5,9 @@ import subprocess
 import numpy as np
 import pytest
 
+from src import publish as publishing
 from src.export import write_heightmap
-from src.publish import (map_hash, map_readme, folder_name, display_name, hash_inputs, publish,
+from src.publish import (map_hash, folder_name, display_name, hash_inputs, publish,
                          update_index, PublishError, INDEX_START, INDEX_END)
 
 N = 4096
@@ -166,14 +167,6 @@ def test_publish_with_lfs(tmp_path, ramp):
     assert blob.startswith(b"version https://git-lfs.github.com/spec/v1")
 
 
-def test_dry_run_writes_nothing(tmp_path, ramp):
-    out = make_out(tmp_path, ramp)
-    repo = make_repo(tmp_path)
-    r = publish(out, repo, push=False, dry_run=True, progress=lambda *_: None)
-    assert r.commit is None and not r.folder.exists()
-    assert subprocess.run(["git", "status", "--porcelain"], cwd=repo, text=True, capture_output=True).stdout == ""
-
-
 # ---- credits (#32) ----
 COPERNICUS = ("produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH "
               "2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved")
@@ -183,7 +176,7 @@ NO_LIABILITY = ("The organisations in charge of the Copernicus programme by law 
 
 def readme_for(playable, world, hydro, **over):
     m = base_manifest(**{"dem_source.playable": playable, "dem_source.world": world, "hydro_source": hydro, **over})
-    return map_readme(m, "X")
+    return publishing.map_readme(m, "X")
 
 
 def credited(readme):
@@ -204,13 +197,13 @@ def test_credits_outside_the_us():
 
 def test_credits_in_the_us():
     usgs = {"USGS 3DEP", "USGS NHDPlus HR"}
-    assert credited(map_readme(base_manifest(), "X")) == usgs
+    assert credited(publishing.map_readme(base_manifest(), "X")) == usgs
     # manifests from before there was a choice of source, such as the published Chattanooga
     old = base_manifest(**{"dem_source": {"finest_name": "GA"}, "hydro_source": None})
     old["sources"] = {
         "elevation": {"service": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"},
         "hydrography": {"service": "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer"}}
-    assert credited(map_readme(old, "X")) == usgs
+    assert credited(publishing.map_readme(old, "X")) == usgs
 
 
 def test_credits_both_elevation_sources():
@@ -233,3 +226,11 @@ def test_unknown_credit_stops_before_writing(tmp_path, ramp, dem, hydro, says):
         with pytest.raises(PublishError, match=says):
             publish(out, repo, push=False, dry_run=dry_run, progress=lambda *_: None)
     assert sorted(p.name for p in repo.iterdir()) == [".git", "README.md"]
+
+
+def test_dry_run_writes_nothing(tmp_path, ramp):
+    out = make_out(tmp_path, ramp)
+    repo = make_repo(tmp_path)
+    r = publish(out, repo, push=False, dry_run=True, progress=lambda *_: None)
+    assert r.commit is None and not r.folder.exists()
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=repo, text=True, capture_output=True).stdout == ""
