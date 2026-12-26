@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from src.export import write_heightmap
-from src.publish import (map_hash, folder_name, display_name, hash_inputs, publish,
+from src.publish import (map_hash, map_readme, folder_name, display_name, hash_inputs, publish,
                          update_index, PublishError, INDEX_START, INDEX_END)
 
 N = 4096
@@ -21,7 +21,9 @@ def base_manifest(name="chattanooga", **over):
         "vertical": {"height_scale_m": 610.0, "sea_level_m": 63.0, "water_surface_real_m": 193.3, "exaggeration": 1.0},
         "playable": {"min_real_m": 172.0, "max_real_m": 656.0, "relief_m": 484.0, "buildable_fraction_land": 0.506},
         "water_fraction": {"playable": 0.062},
-        "dem_source": {"finest_ground_m": 0.82, "finest_name": "GA"},
+        "dem_source": {"finest_ground_m": 0.82, "finest_name": "GA",
+                       "playable": {"source": "3dep"}, "world": {"source": "3dep"}},
+        "hydro_source": {"id": "nhd", "order_sources": {"nhd": 10}},
         "water_polygons_playable": [{"name": "Tennessee River"}],
         "run": {"argv": ["--center", "35.0456,-85.3097", "--name", name], "generated": "2026-09-05T12:00:00", "git_commit": "abc1234"},
         "outputs": {"heightmap": {}, "worldmap": {}},
@@ -170,3 +172,64 @@ def test_dry_run_writes_nothing(tmp_path, ramp):
     r = publish(out, repo, push=False, dry_run=True, progress=lambda *_: None)
     assert r.commit is None and not r.folder.exists()
     assert subprocess.run(["git", "status", "--porcelain"], cwd=repo, text=True, capture_output=True).stdout == ""
+
+
+# ---- credits (#32) ----
+COPERNICUS = ("produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH "
+              "2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved")
+NO_LIABILITY = ("The organisations in charge of the Copernicus programme by law or by delegation do not incur any "
+                "liability for any use of the Copernicus WorldDEM-30")
+
+
+def readme_for(playable, world, hydro, **over):
+    m = base_manifest(**{"dem_source.playable": playable, "dem_source.world": world, "hydro_source": hydro, **over})
+    return map_readme(m, "X")
+
+
+def credited(readme):
+    names = ("USGS 3DEP", "USGS NHDPlus HR", "Copernicus", "OpenStreetMap", "HydroRIVERS", "TINITALY")
+    return {n for n in names if n in readme}
+
+
+def test_credits_outside_the_us():
+    cop = {"source": "cop30"}
+    r = readme_for(cop, cop, {"id": "osm", "order_sources": {"osm-tag": 5, "hydrorivers-area": 2}})
+    assert credited(r) == {"Copernicus", "OpenStreetMap", "HydroRIVERS"}
+    assert COPERNICUS in r and NO_LIABILITY in r and "© OpenStreetMap contributors" in r
+    assert "https://www.openstreetmap.org/copyright" in r
+    # HydroRIVERS is only credited when a river's data came from it
+    r = readme_for(cop, cop, {"id": "osm", "order_sources": {"osm-tag": 5}})
+    assert credited(r) == {"Copernicus", "OpenStreetMap"}
+
+
+def test_credits_in_the_us():
+    usgs = {"USGS 3DEP", "USGS NHDPlus HR"}
+    assert credited(map_readme(base_manifest(), "X")) == usgs
+    # manifests from before there was a choice of source, such as the published Chattanooga
+    old = base_manifest(**{"dem_source": {"finest_name": "GA"}, "hydro_source": None})
+    old["sources"] = {
+        "elevation": {"service": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"},
+        "hydrography": {"service": "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer"}}
+    assert credited(map_readme(old, "X")) == usgs
+
+
+def test_credits_both_elevation_sources():
+    local = {"source": "local:tinitaly", "product": "TINITALY 10 m", "credit": "TINITALY, INGV, CC BY 4.0"}
+    r = readme_for(local, {"source": "cop30"}, {"id": "osm", "order_sources": {}})
+    assert credited(r) == {"TINITALY", "Copernicus", "OpenStreetMap"} and "TINITALY, INGV, CC BY 4.0" in r
+
+
+@pytest.mark.parametrize("dem, hydro, says", [
+    ({"source": "local:gsi_10m", "product": "GSI 10 m"}, {"id": "osm"}, "sources.json"),
+    ({"source": "moon"}, {"id": "osm"}, "moon"),
+    ({"source": "cop30"}, {"id": "canals"}, "canals"),
+    ({}, {"id": "osm"}, "elevation"),
+    ({"source": "cop30"}, None, "rivers"),
+])
+def test_unknown_credit_stops_before_writing(tmp_path, ramp, dem, hydro, says):
+    m = base_manifest(**{"dem_source.playable": dem, "dem_source.world": dem, "hydro_source": hydro})
+    out, repo = make_out(tmp_path, ramp, manifest=m), make_repo(tmp_path)
+    for dry_run in (True, False):
+        with pytest.raises(PublishError, match=says):
+            publish(out, repo, push=False, dry_run=dry_run, progress=lambda *_: None)
+    assert sorted(p.name for p in repo.iterdir()) == [".git", "README.md"]

@@ -99,3 +99,7 @@ def test_local_source_covers_and_fetch(tmp_path):
     a, tf, meta = src.fetch(site, inside, 3.5, label="t", progress=lambda *_: None)
     assert a.shape == (571, 571) and np.allclose(a, 250.0, atol=0.01)      # 2000 m / 3.5 m = 571.4 -> 571
     assert meta.kind == "dtm" and meta.resample == "upsample-cubic-spline" and meta.native_m == 10
+    # the credit in sources.json reaches the manifest, where publishing reads it (#32)
+    assert meta.as_dict()["credit"] is None
+    src = LocalSource({**entry, "credit": "T, CC BY 4.0"}, tmp_path)
+    assert src.fetch(site, inside, 3.5, label="t", progress=lambda *_: None)[2].as_dict()["credit"] == "T, CC BY 4.0"
