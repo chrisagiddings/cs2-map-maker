@@ -50,4 +50,5 @@ in the console banner (also in the QA sheet and manifest).
 6. The world map centre is overwritten with the downsampled playable map, both are
    written as 16-bit PNGs and read back with an independent library (`src/export.py`).
 
-Tests: `.\.venv\Scripts\python.exe -m pytest -q`. See `CLAUDE.md` for the spec and decisions.
+To install the packages, run `uv sync`. To run the tests, `uv run python -m pytest -q`; they also run on
+every pull request. See `CLAUDE.md` for the spec and decisions.
